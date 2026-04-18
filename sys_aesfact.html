@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Configuración de Nodos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-gray-100 text-slate-800 min-h-screen p-8 hidden" id="adminBody"> <div class="max-w-7xl mx-auto">
+        <div class="flex flex-col md:flex-row justify-between items-center mb-8 border-b border-gray-300 pb-4 gap-4">
+            <h1 class="text-3xl font-black text-slate-800">Panel de Control (Admin)</h1>
+            <div class="flex gap-3">
+                <button onclick="vaciarDatos()" class="bg-red-100 text-red-700 hover:bg-red-200 border border-red-300 px-4 py-2 rounded-lg font-bold text-sm transition">
+                    ⚠️ Vaciar Datos
+                </button>
+                <button onclick="cerrarSesion()" class="bg-gray-800 text-white hover:bg-gray-700 px-4 py-2 rounded-lg font-bold text-sm transition">
+                    Cerrar Sesión
+                </button>
+            </div>
+        </div>
+        
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <section class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
+                <h2 class="text-lg font-bold mb-2 text-green-700">1. Registro de Jugadores</h2>
+                <textarea id="inputNombres" class="w-full h-48 bg-gray-50 p-3 rounded-lg border border-gray-300 mb-4 text-sm focus:ring-2 focus:ring-green-400 outline-none" placeholder="Juan Perez&#10;Maria Lopez..."></textarea>
+                <button onclick="generarEquipos()" class="bg-green-600 hover:bg-green-700 text-white w-full py-3 rounded-lg font-bold transition shadow-md">Distribuir Aleatoriamente</button>
+            </section>
+
+            <section class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 lg:col-span-2">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-lg font-bold text-blue-800">2. Asignación por Juego</h2>
+                    <select id="selectJuego" onchange="cargarEstadoJuego()" class="bg-blue-50 border border-blue-200 text-blue-800 font-bold p-2 rounded-lg outline-none cursor-pointer">
+                        <option value="1">Juego 1</option> <option value="2">Juego 2</option>
+                        <option value="3">Juego 3</option> <option value="4">Juego 4</option> <option value="5">Juego 5</option>
+                    </select>
+                </div>
+                <div id="controlesEquipos" class="space-y-4"></div>
+            </section>
+
+            <section class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 lg:col-span-3 mt-4">
+                <h2 class="text-lg font-bold mb-6 text-slate-700">3. Vista de Equipos Actuales</h2>
+                <div id="vistaEquiposAdmin" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
+                    <p class="text-gray-400 col-span-full">Cargando equipos...</p>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <script src="supabase-config.js"></script>
+    <script>
+        const puntosMap = { 1: 10, 2: 8, 3: 6, 4: 4, 5: 2 };
+
+        // ==========================
+        // GUARDIÁN DE SEGURIDAD (AUTH)
+        // ==========================
+        async function verificarSesion() {
+            const { data: { session } } = await _supabase.auth.getSession();
+            if (!session) {
+                window.location.href = 'login.html'; // Patea al intruso
+            } else {
+                document.getElementById('adminBody').classList.remove('hidden'); // Muestra la página
+                cargarEstadoJuego(); // Carga los datos
+            }
+        }
+        verificarSesion(); // Ejecutar al inicio
+
+        async function cerrarSesion() {
+            await _supabase.auth.signOut();
+            window.location.href = 'index.html';
+        }
+
+        // ==========================
+        // LÓGICA DE DATOS
+        // ==========================
+        async function vaciarDatos() {
+            if(confirm("¿Estás seguro de que quieres BORRAR TODOS los datos?")) {
+                await _supabase.from('resultados_juegos').delete().neq('juego_id', 0);
+                await _supabase.from('participantes').delete().neq('id', 0);
+                await _supabase.from('equipos').update({ puntos_totales: 0 }).neq('id', 0);
+                alert("Base de datos limpia.");
+                cargarEstadoJuego();
+            }
+        }
+
+        async function generarEquipos() {
+            const lineas = document.getElementById('inputNombres').value.split('\n').filter(n => n.trim());
+            if (lineas.length < 25) return alert("Mínimo 25 personas");
+
+            for (let i = lineas.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [lineas[i], lineas[j]] = [lineas[j], lineas[i]];
+            }
+
+            await _supabase.from('resultados_juegos').delete().neq('juego_id', 0);
+            await _supabase.from('participantes').delete().neq('id', 0);
+            await _supabase.from('equipos').update({ puntos_totales: 0 }).neq('id', 0);
+            
+            const inserts = lineas.map((nombre, i) => ({ nombre, equipo_id: (i % 5) + 1 }));
+
+            await _supabase.from('participantes').insert(inserts);
+            alert("Equipos generados exitosamente");
+            cargarEstadoJuego();
+        }
+
+        async function cargarEstadoJuego() {
+            const juego = parseInt(document.getElementById('selectJuego').value);
+            const { data: equipos } = await _supabase.from('equipos').select('*').order('id', { ascending: true });
+            const { data: participantes } = await _supabase.from('participantes').select('*');
+            const { data: resultados } = await _supabase.from('resultados_juegos').select('*').eq('juego_id', juego);
+            const { data: lideresPasados } = await _supabase.from('resultados_juegos').select('nombre_lider, equipo_id').lt('juego_id', juego);
+
+            // 1. Renderizar Controles de Juego
+            const container = document.getElementById('controlesEquipos');
+            container.innerHTML = '';
+
+            equipos.forEach(eq => {
+                const escuadron = ((eq.id - juego + 5) % 5) + 1;
+                const miRes = resultados.find(r => r.equipo_id === eq.id);
+                const misParticipantes = participantes.filter(p => p.equipo_id === eq.id);
+                const misLideresAnteriores = lideresPasados.filter(l => l.equipo_id === eq.id).map(l => l.nombre_lider);
+
+                container.innerHTML += `
+                    <div class="bg-gray-50 border border-gray-200 p-4 rounded-xl flex flex-col md:flex-row items-center gap-4 hover:shadow-md transition">
+                        <div class="w-full md:w-1/3">
+                            <h3 class="font-bold text-slate-800 text-lg">${eq.nombre}</h3>
+                            <span class="inline-block bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded mt-1 font-semibold border border-blue-200">
+                                👀 Vigila: Escuadrón ${escuadron}
+                            </span>
+                        </div>
+                        <div class="w-full md:w-1/3">
+                            <label class="text-xs text-gray-500 font-semibold mb-1 block">Líder (Juego ${juego})</label>
+                            <select onchange="guardarLider(${juego}, ${eq.id}, this.value)" class="w-full bg-white border border-gray-300 text-sm p-2 rounded-lg outline-none focus:ring-2 focus:ring-green-400">
+                                <option value="">-- Seleccionar --</option>
+                                ${misParticipantes.map(p => {
+                                    const disabled = misLideresAnteriores.includes(p.nombre) ? 'disabled style="color:#adb5bd; background-color:#f8f9fa;"' : '';
+                                    const selected = miRes?.nombre_lider === p.nombre ? 'selected' : '';
+                                    return `<option value="${p.nombre}" ${disabled} ${selected}>${p.nombre} ${disabled?'(Ya fue)':''}</option>`;
+                                }).join('')}
+                            </select>
+                        </div>
+                        <div class="w-full md:w-1/3">
+                            <label class="text-xs text-gray-500 font-semibold mb-1 block">Posición</label>
+                            <select onchange="guardarPuntaje(${juego}, ${eq.id}, this.value)" class="w-full bg-white border border-gray-300 text-sm p-2 rounded-lg outline-none focus:ring-2 focus:ring-blue-400">
+                                <option value="">-- Sin asignar --</option>
+                                <option value="1" ${miRes?.posicion == 1 ? 'selected' : ''}>🥇 1er Lugar (10 pts)</option>
+                                <option value="2" ${miRes?.posicion == 2 ? 'selected' : ''}>🥈 2do Lugar (8 pts)</option>
+                                <option value="3" ${miRes?.posicion == 3 ? 'selected' : ''}>🥉 3er Lugar (6 pts)</option>
+                                <option value="4" ${miRes?.posicion == 4 ? 'selected' : ''}>4to Lugar (4 pts)</option>
+                                <option value="5" ${miRes?.posicion == 5 ? 'selected' : ''}>5to Lugar (2 pts)</option>
+                            </select>
+                        </div>
+                    </div>
+                `;
+            });
+
+            // 2. Renderizar Vista de Equipos (La nueva sección)
+            const vistaAdmin = document.getElementById('vistaEquiposAdmin');
+            vistaAdmin.innerHTML = equipos.map(eq => `
+                <div class="border border-gray-200 bg-gray-50 p-4 rounded-xl">
+                    <h3 class="font-bold text-slate-700 border-b border-gray-300 pb-2 mb-3">${eq.nombre}</h3>
+                    <ol class="list-decimal list-inside text-sm text-gray-600 space-y-1">
+                        ${participantes.filter(p => p.equipo_id === eq.id).map(p => `<li>${p.nombre}</li>`).join('')}
+                    </ol>
+                </div>
+            `).join('');
+        }
+
+        async function guardarLider(juego, equipo, nombre) { await _supabase.from('resultados_juegos').upsert({ juego_id: juego, equipo_id: equipo, nombre_lider: nombre }, { onConflict: 'juego_id,equipo_id' }); }
+        
+        async function guardarPuntaje(juego, equipo, pos) {
+            const puntos = pos ? puntosMap[pos] : 0;
+            await _supabase.from('resultados_juegos').upsert({ juego_id: juego, equipo_id: equipo, posicion: pos || null, puntos_ganados: puntos }, { onConflict: 'juego_id,equipo_id' });
+            actualizarSumaTotal();
+        }
+
+        async function actualizarSumaTotal() {
+            const { data: eqs } = await _supabase.from('equipos').select('id');
+            for(let eq of eqs) {
+                const { data: res } = await _supabase.from('resultados_juegos').select('puntos_ganados').eq('equipo_id', eq.id);
+                const total = res.reduce((acc, curr) => acc + (curr.puntos_ganados || 0), 0);
+                await _supabase.from('equipos').update({ puntos_totales: total }).eq('id', eq.id);
+            }
+        }
+    </script>
+</body>
+</html>
