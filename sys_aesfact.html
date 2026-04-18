@@ -102,6 +102,24 @@
             cargarEstadoJuego();
         }
 
+        // --- Nueva función para actualizar el nombre en la Base de Datos ---
+        async function actualizarNombreEquipo(id, nuevoNombre) {
+            if (!nuevoNombre.trim()) return;
+            
+            const { error } = await _supabase
+                .from('equipos')
+                .update({ nombre: nuevoNombre })
+                .eq('id', id);
+
+            if (error) {
+                alert("Error al actualizar el nombre");
+            } else {
+                // Recargar la vista para que los cambios se vean en todo el admin
+                cargarEstadoJuego();
+            }
+        }
+
+        // --- Versión actualizada de la carga de datos ---
         async function cargarEstadoJuego() {
             const juego = parseInt(document.getElementById('selectJuego').value);
             const { data: equipos } = await _supabase.from('equipos').select('*').order('id', { ascending: true });
@@ -109,10 +127,9 @@
             const { data: resultados } = await _supabase.from('resultados_juegos').select('*').eq('juego_id', juego);
             const { data: lideresPasados } = await _supabase.from('resultados_juegos').select('nombre_lider, equipo_id').lt('juego_id', juego);
 
-            // 1. Renderizar Controles de Juego
+            // 1. Renderizar Controles de Juego (Usará los nombres actualizados automáticamente)
             const container = document.getElementById('controlesEquipos');
             container.innerHTML = '';
-
             equipos.forEach(eq => {
                 const escuadron = ((eq.id - juego + 5) % 5) + 1;
                 const miRes = resultados.find(r => r.equipo_id === eq.id);
@@ -153,11 +170,18 @@
                 `;
             });
 
-            // 2. Renderizar Vista de Equipos (La nueva sección)
+            // 2. Renderizar Vista de Equipos CON OPCIÓN DE EDITAR NOMBRE
             const vistaAdmin = document.getElementById('vistaEquiposAdmin');
             vistaAdmin.innerHTML = equipos.map(eq => `
-                <div class="border border-gray-200 bg-gray-50 p-4 rounded-xl">
-                    <h3 class="font-bold text-slate-700 border-b border-gray-300 pb-2 mb-3">${eq.nombre}</h3>
+                <div class="border border-gray-200 bg-white p-4 rounded-xl shadow-sm">
+                    <div class="flex items-center justify-between border-b border-gray-100 pb-2 mb-3">
+                        <input type="text" 
+                            value="${eq.nombre}" 
+                            onchange="actualizarNombreEquipo(${eq.id}, this.value)"
+                            class="font-bold text-slate-700 bg-transparent border-none focus:ring-2 focus:ring-blue-200 rounded px-1 w-full hover:bg-gray-50 transition cursor-edit"
+                            title="Haz clic para cambiar el nombre del equipo">
+                        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
+                    </div>
                     <ol class="list-decimal list-inside text-sm text-gray-600 space-y-1">
                         ${participantes.filter(p => p.equipo_id === eq.id).map(p => `<li>${p.nombre}</li>`).join('')}
                     </ol>
